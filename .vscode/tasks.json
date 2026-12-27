@@ -1,0 +1,19 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Run WSS locally",
+			"type": "shell",
+			"command": "npm.cmd run dev",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "WSS API server",
+			"type": "shell",
+			"command": "node backend/src/server.js",
+			"isBackground": true,
+			"problemMatcher": []
+		}
+	]
+}

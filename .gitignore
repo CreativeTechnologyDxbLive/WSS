@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+backend/.env
+*.log
+deploy/*-before.json
+deploy/azure-logs-*.zip
+deploy/*.zip

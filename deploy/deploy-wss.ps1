@@ -16,6 +16,7 @@ try {
   if (Test-Path (Join-Path $root 'frontend\dist')) { Remove-Item -LiteralPath (Join-Path $root 'frontend\dist') -Recurse -Force }
   Push-Location (Join-Path $root 'frontend')
   $env:VITE_API_URL = $apiOrigin
+  $env:VITE_BASE = '/'
   npm.cmd run build
   Pop-Location
   if (-not (Test-Path (Join-Path $root 'frontend\dist\index.html'))) { throw 'Frontend build did not produce dist/index.html.' }

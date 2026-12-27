@@ -31,6 +31,7 @@ jobs:
       - name: Build frontend
         env:
           VITE_API_URL: https://dxblive-sites-ezd3b8bkemfcezce.uaenorth-01.azurewebsites.net
+          VITE_BASE: ./
         run: npm run build --prefix frontend
       - name: Add SPA fallback for direct routes
         run: cp frontend/dist/index.html frontend/dist/404.html

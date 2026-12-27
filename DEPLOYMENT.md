@@ -123,3 +123,18 @@ Final live checks through `https://events.dxblive.com`:
 - `assets/index-zNgiSI_n.css`: HTTP 200, CSS content type, 40,948 bytes.
 
 For the next release, run `.\deploy\deploy-wss.ps1` from the repository root, retain the generated ZIP under `deploy/backup/`, and do not declare success until the same custom-hostname checks and actual JS/CSS checks pass. Existing App Service settings, MongoDB data, and the DoNotDelete lock were preserved.
+
+## 2026-12-27 display-route incident fix
+
+The display pages were returning HTTP 200 but rendering blank because the production Vite build used `./assets/...`. On `/display/day-1-landscape-slides` and `/display/day-2-landscape-slides`, browsers resolved those URLs as `/display/assets/...`; the SPA fallback returned `index.html` with `text/html`, and the browser rejected it as a JavaScript module. The live console error was: `Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html"`.
+
+The permanent fix is `VITE_BASE=/` for Azure builds, while the GitHub Pages workflow continues to use `VITE_BASE=./`. The backend also trusts the Azure proxy so newly generated upload URLs use HTTPS, and legacy HTTP slide URLs are normalized to HTTPS in the slide API response.
+
+Deployment ID: `c1e3d35d-396d-4214-95d6-bf33cfed37de` (`RuntimeSuccessful`). Build ID: `20261227-231556`.
+
+Visual browser verification after deployment:
+
+- Day 1 loaded the uploaded `Group 115.png` slide; image natural size was 3701 × 1775.
+- Day 2 loaded the configured default SVG slide; both default Day 2 SVG assets returned HTTP 200 with `image/svg+xml`.
+- Both pages loaded root-relative JavaScript and CSS assets and no longer showed the module MIME error.
+- MongoDB currently contains one published landscape slide for Day 1 and zero uploaded landscape slide records for Day 2; Day 2 therefore correctly uses its two built-in default SVG slides until an admin upload is made.

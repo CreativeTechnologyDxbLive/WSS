@@ -86,23 +86,41 @@ app.post('/api/announcements/:id/schedule', requireAdmin, async(req,res)=>{const
 app.post('/api/announcements/:id/stop', requireAdmin, async(req,res)=>{const item=await Announcement.findByIdAndUpdate(req.params.id,{status:'stopped'},{new:true});io.emit('announcement:stopped',item);res.json(item)});
 io.on('connection', async socket=>{ socket.emit('announcement:active', await Announcement.find({status:'published',scheduledAt:{$lte:new Date()},expiresAt:{$gte:new Date()}})); });
 setInterval(async()=>{if(mongoose.connection.readyState!==1)return; const now=new Date(); const due=await Announcement.find({status:'scheduled',scheduledAt:{$lte:now},expiresAt:{$gt:now}}); for(const item of due){await Announcement.updateOne({_id:item._id,status:'scheduled'},{$set:{status:'published'}});io.emit('announcement:published',item)} const expired=await Announcement.find({status:'published',expiresAt:{$lte:now}}); for(const item of expired){await Announcement.updateOne({_id:item._id,status:'published'},{$set:{status:'expired'}});io.emit('announcement:expired',item)}},15000);
-app.get('/api/health',(req,res)=>res.json({ok:true,service:'wss2026-api',timezone:'Asia/Dubai'}));
-const currentDir = path.dirname(fileURLToPath(import.meta.url));
+ const currentDir = path.dirname(fileURLToPath(import.meta.url));
+ const buildIdFile = [currentDir, process.cwd(), '/home/site/wwwroot'].map(candidate => path.join(candidate, 'build-id.txt')).find(candidate => fs.existsSync(candidate));
+ const buildId = buildIdFile ? fs.readFileSync(buildIdFile, 'utf8').trim() : 'unknown';
 const frontendDistCandidates = [
   path.join(currentDir, 'public'),
-  path.join(currentDir, 'frontend', 'dist'),
   path.join(currentDir, '../public'),
+  currentDir,
+  process.cwd(),
+  path.join(currentDir, 'dist'),
+  path.join(currentDir, 'public', 'dist'),
+  path.join(currentDir, 'frontend', 'dist'),
+  '/home/site/wwwroot/dist',
+  '/home/site/wwwroot/public/dist',
+  '/home/site/wwwroot',
   '/home/site/wwwroot/public',
   '/home/site/public',
 ];
-const frontendDist = frontendDistCandidates.find(candidate => fs.existsSync(path.join(candidate, 'index.html'))) || frontendDistCandidates[0];
-console.log(`WSS frontend directory=${frontendDist} exists=${fs.existsSync(path.join(frontendDist, 'index.html'))}`);
-app.use(express.static(frontendDist));
+ const frontendDist = frontendDistCandidates.find(candidate => fs.existsSync(path.join(candidate, 'index.html')) && fs.existsSync(path.join(candidate, 'assets'))) || currentDir;
+ console.log(`WSS frontend directory=${frontendDist} exists=${fs.existsSync(path.join(frontendDist, 'index.html'))}`);
+ const assetRoots = [path.join(currentDir, 'assets'), path.join(currentDir, 'public', 'assets'), path.join(currentDir, 'dist', 'assets'), path.join(currentDir, 'public', 'dist', 'assets')];
+ const assetProbe = assetRoots.map(root => ({root, exists: fs.existsSync(root)}));
+ app.get('/api/health',(req,res)=>res.json({ok:true,service:'wss2026-api',timezone:'Asia/Dubai',buildId,frontendDist,assetProbe}));
+ app.use('/assets', (req, res, next) => {
+   const relativePath = decodeURIComponent(req.path).replace(/^\/+/, '');
+   const candidates = [...assetRoots.map(root => path.join(root, relativePath)), path.join(currentDir, relativePath)];
+   const match = candidates.find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+   if (match) return res.sendFile(match);
+   next();
+ });
+ app.use(express.static(frontendDist));
 app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => res.sendFile(path.join(frontendDist, 'index.html')));
 const migrateEmbeddedSlides = async () => { const embedded = await Slide.find({ imageUrl: /^data:image\// }); const publicBase=process.env.PUBLIC_API_URL||`http://localhost:${process.env.PORT||5000}`; for (const slide of embedded) { const match=String(slide.imageUrl).match(/^data:image\/(png|jpeg|jpg|svg\+xml);base64,(.+)$/s); if(!match) continue; const extension=match[1]==='svg+xml'?'svg':match[1]==='jpeg'||match[1]==='jpg'?'jpg':'png'; const folder=path.join(slideUploadRoot,`day-${slide.day}`,slide.orientation); fs.mkdirSync(folder,{recursive:true}); const fileName=`${slide._id}-${String(slide.title||'slide').replace(/[^a-z0-9._-]/gi,'_')}.${extension}`; fs.writeFileSync(path.join(folder,fileName),Buffer.from(match[2],'base64')); slide.imageUrl=`${publicBase}/uploads/slides/day-${slide.day}/${slide.orientation}/${fileName}`; await slide.save(); } if(embedded.length) console.log(`Migrated ${embedded.length} embedded slide image(s) to server storage`); };
 announcementSchema.add({ name: { type: String, default: '' } });
 const port=process.env.PORT||5000;
-server.listen(port,()=>console.log(`WSS API listening on ${port}`));
+server.listen(port,'0.0.0.0',()=>console.log(`WSS API listening on 0.0.0.0:${port}`));
 
 if(process.env.MONGODB_URI){
   mongoose.connect(process.env.MONGODB_URI,{

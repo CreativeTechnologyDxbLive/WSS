@@ -7,7 +7,13 @@ const preload = async (src) => {
     const finish = value => { if (settled) return; settled = true; clearTimeout(timeout); resolve(value); };
     const timeout = setTimeout(() => finish(false), 8000);
     const image = new Image();
-    image.onload = async () => { try { if (image.decode) await image.decode(); } catch {} finish(true); };
+    image.onload = () => {
+      // The load event means the complete resource is available. Decode is
+      // requested opportunistically, but must never block the atomic swap:
+      // some large PNG/SVG decoders leave decode() pending after load.
+      if (image.decode) image.decode().catch(() => {});
+      finish(true);
+    };
     image.onerror = () => finish(false);
     image.src = src;
   });
@@ -25,12 +31,27 @@ const prepareAnnouncement = async announcement => {
 };
 
 export function OptimizedSlideDisplay({ day, orientation, apiUrl, defaults, AnnouncementOverlay }) {
-  const [slides, setSlides] = useState(defaults(day).map((imageUrl, index) => ({ _id: `default-${day}-${index}`, imageUrl, title: `Day ${day} default slide ${index + 1}` })));
+  const defaultItems = defaults(day).map((imageUrl, index) => ({ _id: `default-${day}-${index}`, imageUrl, title: `Day ${day} default slide ${index + 1}` }));
+  const preparedImagesRef = useRef(new Map());
+  const [slides, setSlides] = useState(defaultItems);
   const [duration, setDuration] = useState(8);
   const [index, setIndex] = useState(0);
   const [announcement, setAnnouncement] = useState(null);
   const announcementRef = useRef(null);
   const announcementTimerRef = useRef(null);
+
+  const prepareImage = async src => {
+    if (!src) return false;
+    if (preparedImagesRef.current.get(src)) return true;
+    const ready = await preload(src);
+    if (ready) preparedImagesRef.current.set(src, true);
+    return ready;
+  };
+
+  const prepareSlides = async items => {
+    const ready = await Promise.all(items.map(async item => (await prepareImage(item.imageUrl)) ? item : null));
+    return ready.filter(Boolean);
+  };
 
   const hideAnnouncement = () => {
     if (announcementTimerRef.current) clearTimeout(announcementTimerRef.current);
@@ -66,10 +87,13 @@ export function OptimizedSlideDisplay({ day, orientation, apiUrl, defaults, Anno
         const config = configResponse.ok ? await configResponse.json() : {};
         const announcements = announcementResponse.ok ? await announcementResponse.json() : [];
         if (!active) return;
+        const headerPromise = prepareImage(day === 1 ? '/assets/header1.png' : '/assets/header2.png');
+        const slidePromise = prepareSlides(uploaded.length ? uploaded : defaultItems);
         const announcementPromise = prepareAnnouncement(announcements[0] || null).then(ready => { if (active && ready) showPreparedAnnouncement(ready); return ready; });
-        if (uploaded.length) {
-          const valid = (await Promise.all(uploaded.map(async item => (await preload(item.imageUrl)) ? item : null))).filter(Boolean);
-          if (valid.length && active) setSlides(valid);
+        const [headerReady, valid] = await Promise.all([headerPromise, slidePromise]);
+        if (active && headerReady && valid.length) {
+          setSlides(valid);
+          setIndex(0);
         }
         if (config.durationSeconds) setDuration(Number(config.durationSeconds));
         await announcementPromise;
@@ -92,9 +116,15 @@ export function OptimizedSlideDisplay({ day, orientation, apiUrl, defaults, Anno
 
   useEffect(() => {
     if (slides.length < 2) return undefined;
-    const timer = setInterval(() => setIndex(value => (value + 1) % slides.length), duration * 1000);
-    return () => clearInterval(timer);
-  }, [slides.length, duration]);
+    let active = true;
+    const advance = async () => {
+      const next = slides[(index + 1) % slides.length];
+      if (!(await prepareImage(next.imageUrl)) || !active) return;
+      setIndex((index + 1) % slides.length);
+    };
+    const timer = setTimeout(advance, duration * 1000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [slides, index, duration]);
 
   return <div className="public-standalone"><div className="content display-content"><div className="public-frame landscape slide-frame">
     <div className="slide-section-image slide-header-image"><img src={day === 1 ? '/assets/header1.png' : '/assets/header2.png'} alt={`Day ${day} header`} /></div>

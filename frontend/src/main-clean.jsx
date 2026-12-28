@@ -8,7 +8,9 @@ import { OptimizedSlideDisplay } from './OptimizedDisplay.jsx';
 const apiUrl = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? (import.meta.env.VITE_API_URL || 'http://localhost:5000') : '';
 const token = () => localStorage.getItem('wss_admin_token') || '';
 const auth = () => ({ Authorization: `Bearer ${token()}` });
-const defaults = day => day === 1 ? ['/assets/WSS-26-Agenda-DAY01-28th_EN_Screen-01_Cards_1920x1080_text.svg','/assets/WSS-26-Agenda-DAY01-28th_EN_Screen-02_Cards_1920x1080_text.svg'] : ['/assets/WSS-26-Agenda-DAY02-29th_EN_Screen-01_Cards_1920x1080_text.svg','/assets/WSS-26-Agenda-DAY02-29th_EN_Screen-02_Cards_1920x1080_text.svg'];
+const defaults = day => day === 1
+  ? ['/assets/Group 118.png', '/assets/Group 115.png']
+  : ['/assets/Group 117.png', '/assets/Group 116.png'];
 const readFile = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); });
 const text = (value, lang='en') => value && typeof value === 'object' ? (value[lang] || value.en || value.ar || '') : (value || '');
 

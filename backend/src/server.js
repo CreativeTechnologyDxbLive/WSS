@@ -69,7 +69,19 @@ mediaSchema.index({ createdAt: -1 });
 const Media = mongoose.model('Media', mediaSchema);
 const crud = (Model, path, event) => { app.get(`/api/${path}`, async (req,res)=>res.json(await Model.find().sort({createdAt:-1}))); app.post(`/api/${path}`, requireAdmin, async(req,res)=>{ const item=await Model.create(req.body); io.emit(event, item); res.status(201).json(item); }); app.put(`/api/${path}/:id`, requireAdmin, async(req,res)=>{ const item=await Model.findByIdAndUpdate(req.params.id,req.body,{new:true,runValidators:true}); io.emit(event, item); res.json(item); }); app.delete(`/api/${path}/:id`, requireAdmin, async(req,res)=>{ await Model.findByIdAndDelete(req.params.id); io.emit(`${event}:deleted`,{id:req.params.id}); res.status(204).end(); }); };
 crud(Session,'sessions','session:updated'); crud(Speaker,'speakers','speaker:updated'); crud(Announcement,'announcements','announcement:updated');
-app.get('/api/media', requireAdmin, async(req,res)=>res.json(await Media.find().sort({createdAt:-1})));
+app.get('/api/media', requireAdmin, async(req,res)=>{
+  const q=String(req.query.q||'').trim();
+  const hasPaging=req.query.page!==undefined||req.query.limit!==undefined||req.query.q!==undefined;
+  const page=Math.max(1,Number(req.query.page)||1);
+  const limit=Math.min(60,Math.max(1,Number(req.query.limit)||24));
+  const filter=q?{name:{$regex:q.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&'),$options:'i'}}:{};
+  if(!hasPaging) return res.json(await Media.find(filter).sort({createdAt:-1}));
+  const [items,total]=await Promise.all([
+    Media.find(filter).sort({createdAt:-1}).skip((page-1)*limit).limit(limit),
+    Media.countDocuments(filter)
+  ]);
+  res.json({items,total,page,limit});
+});
 app.post('/api/media', requireAdmin, async(req,res)=>{const imageUrl=String(req.body?.imageUrl||'');const name=String(req.body?.name||'media');const match=imageUrl.match(/^data:image\/(png|jpeg|jpg|svg\+xml);base64,(.+)$/s);if(!match)return res.status(400).json({error:'Only PNG, JPG and SVG images are supported'});const extension=match[1]==='svg+xml'?'svg':match[1]==='jpeg'||match[1]==='jpg'?'jpg':'png';const folder=path.join(uploadRoot,'media');fs.mkdirSync(folder,{recursive:true});const fileName=`${Date.now()}-${name.replace(/[^a-z0-9._-]/gi,'_')}.${extension}`;const buffer=Buffer.from(match[2],'base64');fs.writeFileSync(path.join(folder,fileName),buffer);const item=await Media.create({name,url:`${req.protocol}://${req.get('host')}/uploads/media/${fileName}`,mimeType:`image/${extension}`,size:buffer.length});res.status(201).json(item);});
 app.delete('/api/media/:id', requireAdmin, async(req,res)=>{const item=await Media.findByIdAndDelete(req.params.id);if(item?.url){const filePath=path.join(uploadRoot,'media',path.basename(new URL(item.url).pathname));if(fs.existsSync(filePath))fs.unlinkSync(filePath);}res.status(204).end();});
 app.post('/api/media/binary', requireAdmin, express.raw({type:['image/png','image/jpeg','image/svg+xml','application/octet-stream'],limit:'400mb'}), async(req,res)=>{const buffer=Buffer.isBuffer(req.body)?req.body:Buffer.alloc(0);if(!buffer.length)return res.status(400).json({error:'Binary image body is required'});const mime=String(req.headers['content-type']||'image/png').split(';')[0];const extension=mime==='image/svg+xml'?'svg':mime==='image/jpeg'?'jpg':'png';const name=String(req.query?.name||'media').replace(/[^a-z0-9._-]/gi,'_');const folder=path.join(uploadRoot,'media');fs.mkdirSync(folder,{recursive:true});const fileName=`${Date.now()}-${name}.${extension}`;fs.writeFileSync(path.join(folder,fileName),buffer);const item=await Media.create({name:`${name}.${extension}`,url:`${req.protocol}://${req.get('host')}/uploads/media/${fileName}`,mimeType:mime,size:buffer.length});res.status(201).json(item);});

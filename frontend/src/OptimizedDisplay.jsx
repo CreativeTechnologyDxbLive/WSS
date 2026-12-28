@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 const preload = async (src) => {
   if (!src) return true;
@@ -29,6 +29,29 @@ export function OptimizedSlideDisplay({ day, orientation, apiUrl, defaults, Anno
   const [duration, setDuration] = useState(8);
   const [index, setIndex] = useState(0);
   const [announcement, setAnnouncement] = useState(null);
+  const announcementRef = useRef(null);
+  const announcementTimerRef = useRef(null);
+
+  const hideAnnouncement = () => {
+    if (announcementTimerRef.current) clearTimeout(announcementTimerRef.current);
+    announcementTimerRef.current = null;
+    announcementRef.current = null;
+    setAnnouncement(null);
+  };
+
+  const showPreparedAnnouncement = ready => {
+    if (!ready || announcementRef.current?._id === ready._id) return;
+    if (announcementTimerRef.current) clearTimeout(announcementTimerRef.current);
+    announcementRef.current = ready;
+    setAnnouncement(ready);
+    const seconds = Number(ready.durationSeconds || 300);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (announcementRef.current?._id !== ready._id) return;
+      announcementTimerRef.current = setTimeout(() => {
+        if (announcementRef.current?._id === ready._id) hideAnnouncement();
+      }, seconds * 1000);
+    }));
+  };
 
   useEffect(() => {
     let active = true;
@@ -43,7 +66,7 @@ export function OptimizedSlideDisplay({ day, orientation, apiUrl, defaults, Anno
         const config = configResponse.ok ? await configResponse.json() : {};
         const announcements = announcementResponse.ok ? await announcementResponse.json() : [];
         if (!active) return;
-        const announcementPromise = prepareAnnouncement(announcements[0] || null).then(ready => { if (active && ready) setAnnouncement(ready); return ready; });
+        const announcementPromise = prepareAnnouncement(announcements[0] || null).then(ready => { if (active && ready) showPreparedAnnouncement(ready); return ready; });
         if (uploaded.length) {
           const valid = (await Promise.all(uploaded.map(async item => (await preload(item.imageUrl)) ? item : null))).filter(Boolean);
           if (valid.length && active) setSlides(valid);
@@ -58,13 +81,13 @@ export function OptimizedSlideDisplay({ day, orientation, apiUrl, defaults, Anno
         if (!response.ok) return;
         const data = await response.json();
         const ready = await prepareAnnouncement(data[0] || null);
-        if (active && ready) setAnnouncement(ready);
-        if (active && !ready && announcement) setAnnouncement(null);
+        if (active && ready) showPreparedAnnouncement(ready);
+        if (active && !ready && announcementRef.current) hideAnnouncement();
       } catch {}
     };
     load();
     const timer = setInterval(refreshAnnouncement, 5000);
-    return () => { active = false; clearInterval(timer); };
+    return () => { active = false; clearInterval(timer); if (announcementTimerRef.current) clearTimeout(announcementTimerRef.current); };
   }, [apiUrl, day, orientation]);
 
   useEffect(() => {

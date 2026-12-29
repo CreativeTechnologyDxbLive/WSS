@@ -10,7 +10,7 @@ const token = () => localStorage.getItem('wss_admin_token') || '';
 const auth = () => ({ Authorization: `Bearer ${token()}` });
 const defaults = day => day === 1
   ? ['/assets/Group 118.png', '/assets/Group 115.png']
-  : ['/assets/Group 117.png', '/assets/Group 116.png'];
+  : ['/assets/WSS-26-Agenda-DAY02-29th_EN_Screen-01_Cards_1920x1080_text 2.png', '/assets/WSS-26-Agenda-DAY02-29th_EN_Screen-02_Cards_1920x1080_text 2.png'];
 const readFile = file => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); });
 const text = (value, lang='en') => value && typeof value === 'object' ? (value[lang] || value.en || value.ar || '') : (value || '');
 
